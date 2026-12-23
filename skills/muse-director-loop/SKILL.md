@@ -13,7 +13,8 @@ Transport to Muse is the [muse-bridge](../muse-bridge/SKILL.md) skill (`muse sen
 
 1. Create or pick the GitHub repo; clone it locally.
 2. Commit `docs/MASTER_PRD.md` (numbered requirements, each with observable acceptance criteria), `docs/EXECUTION_PLAN.md` (stages), `CHANGELOG.md` (entry format), `AGENTS.md` (roles, working rules, completion report), and `handoffs/001-muse-build.md` (the first task, written for Muse).
-3. Push to `main`. Muse only ever sees `main` and its own `muse/*` branch.
+3. Commit `scripts/checks.sh`: `set -euo pipefail`, then the repo's real install, test, lint, typecheck and build commands. The director owns this file; say in `AGENTS.md` that Muse must not change it. On an existing repo, add it before the first handoff.
+4. Push to `main`. Muse only ever sees `main` and its own `muse/*` branch.
 
 Worked example: `github.com/zohartito/muse-september-2026` (Buildboard v1, reviews 001–002).
 
@@ -27,15 +28,37 @@ The PRD comes from the director and Muse must follow it; contradictions are repo
 
 ## 3. Wait, then verify independently
 
-`muse wait` until Muse reports a SHA and PR. Then, on the user's machine:
+`muse wait` until Muse reports a SHA and PR. Then work on the user's machine, in this order.
 
-- `git fetch origin && git checkout <sha>`; run install, tests, build yourself.
+### Checks first
+
+Run `main`'s copy of the checks against Muse's commit, in a separate worktree, before anyone reviews it:
+
+```bash
+git fetch origin
+git worktree add --detach ../<repo>-review <sha>
+checks="$(git show origin/main:scripts/checks.sh)" && (cd ../<repo>-review && bash -c "$checks")
+git diff origin/main...<sha> -- scripts/checks.sh package.json <test and CI config>
+```
+
+- Use `main`'s copy so the branch can't change the checks it is judged by. The checks still call commands the branch can edit, such as `npm test`, so read the last diff. Any change to `scripts/checks.sh`, or a test that was removed, skipped or weakened to pass, is a finding.
+- **Non-zero exit:** stop. Start no reviewer. Write the failing command and its output up as the review (section 4) and send it to Muse.
+- **Zero exit:** go on to the review.
+
+Remove the worktree when the round is done.
+
+### Review by risk
+
+The director always does the review below. Add independent reviewers by risk, following the user's own review rules (for example "Reviewers by risk" in their global instructions). If they have none, add one for a real UI change, one for security-sensitive code, and one for data loss, migrations or wide changes. Rate the change from its diff, not from Muse's description. If you can't start a reviewer, do that pass yourself and say so in the review. Reproduce a reviewer's finding before you send it to Muse.
+
+The director's review:
+
 - Exercise the real app (browser, CLI) at the acceptance criteria. Passing unit tests are not acceptance.
 - Try to break it: data integrity, reload/recovery, import/export, edge inputs, accessibility names, duplicate listeners.
 
 ## 4. Write and send the review
 
-Commit `reviews/NNN-<director>-review.md` to `main`: the SHA reviewed, what passed, then numbered findings (R1…) each with severity, exact reproduction, and required fix plus regression test. End with a return protocol (same branch, same draft PR, pull latest main first, no merge, return SHA and checks).
+Commit `reviews/NNN-<director>-review.md` to `main`: the SHA reviewed, the checks result, the risk rating and who reviewed, what passed, then numbered findings (R1…) each with severity, exact reproduction, and required fix plus regression test. End with a return protocol (same branch, same draft PR, pull latest main first, no merge, return SHA and checks).
 
 Send Muse one short message pointing at the file:
 
@@ -43,4 +66,4 @@ Send Muse one short message pointing at the file:
 
 ## 5. Repeat
 
-Each Muse fix commit gets a fresh independent verification and a new numbered review until the director has no reproducible findings. Only then tell the user it is ready for their acceptance and merge decision. Never let Muse mark requirements verified from tests alone; never rewrite acceptance criteria to make a failure pass.
+Each Muse fix commit goes through section 3 again, checks first, and gets a new numbered review until the director has no reproducible findings. Rate the risk again each round. If anything on `main` other than `reviews/` changed since the last check, have Muse merge it into the branch and rerun the checks. Only when the checks pass and no findings are left, tell the user it is ready for their acceptance and merge decision. Never let Muse mark requirements verified from tests alone; never rewrite acceptance criteria to make a failure pass.
